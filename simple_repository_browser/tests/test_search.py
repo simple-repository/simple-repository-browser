@@ -7,6 +7,7 @@ import typing
 import diskcache
 import parsley
 import pytest
+from simple_repository import SimpleRepository
 from simple_repository.errors import SourceRepositoryUnavailable
 
 from simple_repository_browser import _search, errors, model
@@ -352,7 +353,7 @@ def test_model(test_database):
 @pytest.fixture
 def unavailable_test_model(test_model: model.Model) -> model.Model:
     """Create a model instance with an unavailable source repository."""
-    test_model.source = UnavailableRepository()
+    test_model.source = typing.cast(SimpleRepository, UnavailableRepository())
     return test_model
 
 
