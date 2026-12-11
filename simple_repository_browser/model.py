@@ -6,10 +6,13 @@ import sqlite3
 import typing
 
 import diskcache
-from packaging.utils import canonicalize_name
+from packaging.utils import InvalidName, canonicalize_name
 from packaging.version import Version
 from simple_repository import SimpleRepository
-from simple_repository.errors import PackageNotFoundError
+from simple_repository.errors import (
+    PackageNotFoundError,
+    SourceRepositoryUnavailable,
+)
 from simple_repository.model import File, ProjectDetail
 
 from . import _search, compatibility_matrix, crawler, errors, fetch_projects
@@ -132,17 +135,32 @@ class Model:
     async def project_query(
         self, query: str, page_size: int, page: int
     ) -> QueryResultModel:
-        try:
-            search_term = _search.parse(query)
-        except _search.ParseError:
-            raise errors.InvalidSearchQuery("Invalid search pattern")
+        """Query indexed packages matching `query`, or all packages if `query` is empty.
 
-        if search_term is None:
-            raise errors.InvalidSearchQuery("Please specify a search query")
-        try:
-            sql_builder = _search.build_sql(search_term)
-        except ValueError as err:
-            raise errors.InvalidSearchQuery(f"Search query invalid ({str(err)})")
+        Args:
+            query: Search query string. If empty, all packages are returned.
+            page_size: Number of results per page.
+            page: 1-based page index.
+
+        Returns:
+            A `QueryResultModel` containing matching packages and pagination stats.
+        """
+        if not query:
+            sql_builder = _search.build_sql(None).with_order(
+                "ORDER BY canonical_name", ()
+            )
+        else:
+            try:
+                search_term = _search.parse(query)
+            except _search.ParseError:
+                raise errors.InvalidSearchQuery("Invalid search pattern")
+
+            if search_term is None:
+                raise errors.InvalidSearchQuery("Please specify a search query")
+            try:
+                sql_builder = _search.build_sql(search_term)
+            except ValueError as err:
+                raise errors.InvalidSearchQuery(f"Search query invalid ({str(err)})")
 
         offset = (page - 1) * page_size  # page is 1 based.
 
@@ -196,6 +214,11 @@ class Model:
                         n_results += 1
                     except PackageNotFoundError:
                         pass
+                    except SourceRepositoryUnavailable:
+                        raise errors.RequestError(
+                            status_code=502,
+                            detail="Source repository is currently unavailable.",
+                        )
 
         return QueryResultModel(
             search_query=query,
@@ -211,7 +234,13 @@ class Model:
         version: Version | InvalidVersion | None,
         recache: bool,
     ) -> ProjectPageModel:
-        canonical_name = canonicalize_name(project_name)
+        try:
+            canonical_name = canonicalize_name(project_name, validate=True)
+        except InvalidName:
+            raise errors.RequestError(
+                status_code=404, detail=f"Project {project_name} not found."
+            )
+
         try:
             prj = await self.source.get_project_page(canonical_name)
             fetch_projects.insert_if_missing(
@@ -225,6 +254,11 @@ class Model:
             fetch_projects.remove_if_found(self.projects_db, canonical_name)
             raise errors.RequestError(
                 status_code=404, detail=f"Project {project_name} not found."
+            )
+        except SourceRepositoryUnavailable:
+            raise errors.RequestError(
+                status_code=502,
+                detail=f"Source repository is currently unavailable for {project_name}.",
             )
 
         if not prj.files:
