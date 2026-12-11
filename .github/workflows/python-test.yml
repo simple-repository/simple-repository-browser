@@ -25,12 +25,6 @@ jobs:
       with:
         node-version: 24
 
-    # Install an older Python (needed for the javascript/scss build to succeed)
-    - name: Set up temporary Python 3.9
-      uses: actions/setup-python@v3
-      with:
-        python-version: 3.9
-
     - name: Build JS assets
       run: |
         cd web
@@ -38,7 +32,7 @@ jobs:
         npm run build
 
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v3
+      uses: actions/setup-python@v5
       with:
         python-version: ${{ matrix.python-version }}
     - name: Install dependencies
@@ -63,7 +57,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v3
+      uses: actions/setup-python@v5
       with:
         python-version: ${{ matrix.python-version }}
     - name: Install dependencies
